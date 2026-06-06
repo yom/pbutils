@@ -19,6 +19,7 @@ APT_DEPS=(
     python3-gi
     gir1.2-rsvg-2.0
     python3-pil
+    python3-dbus
     dunst
     bluez
     dbus
@@ -40,16 +41,6 @@ else
     done_ "All apt dependencies present."
 fi
 
-# ---------------------------------------------------------------------------
-# 2. Check for pbpctrl
-# ---------------------------------------------------------------------------
-info "Checking for pbpctrl..."
-
-if [[ ! -x "$HOME/.cargo/bin/pbpctrl" ]]; then
-    warn "pbpctrl not found at ~/.cargo/bin/pbpctrl — install from https://github.com/linux-link-buds/pbpctrl/releases"
-else
-    done_ "pbpctrl found."
-fi
 
 # ---------------------------------------------------------------------------
 # 3. Generate sprites
@@ -67,13 +58,13 @@ fi
 # ---------------------------------------------------------------------------
 info "Installing binaries to /usr/local/bin/ (requires sudo)..."
 
-if sudo cp "$REPO/bin/pbwidget" "$REPO/bin/bt-pixel-buds-anc" "$REPO/bin/bt-device-notify" /usr/local/bin/ \
-   && sudo chmod +x /usr/local/bin/pbwidget /usr/local/bin/bt-pixel-buds-anc /usr/local/bin/bt-device-notify; then
+if sudo cp "$REPO/bin/pbwidget" "$REPO/bin/pbwatch" /usr/local/bin/ \
+   && sudo chmod +x /usr/local/bin/pbwidget /usr/local/bin/pbwatch; then
     done_ "Binaries installed."
 else
     warn "sudo install failed. Run manually:"
-    warn "  sudo cp $REPO/bin/pbwidget $REPO/bin/bt-pixel-buds-anc $REPO/bin/bt-device-notify /usr/local/bin/"
-    warn "  sudo chmod +x /usr/local/bin/pbwidget /usr/local/bin/bt-pixel-buds-anc /usr/local/bin/bt-device-notify"
+    warn "  sudo cp $REPO/bin/pbwidget $REPO/bin/pbwatch /usr/local/bin/"
+    warn "  sudo chmod +x /usr/local/bin/pbwidget /usr/local/bin/pbwatch"
 fi
 
 # ---------------------------------------------------------------------------
@@ -85,7 +76,7 @@ if [[ -e "$HOME/.pbwidget" ]]; then
     warn "~/.pbwidget already exists — skipping. Edit it manually if needed."
 else
     cp "$REPO/pbwidget.conf.example" "$HOME/.pbwidget"
-    warn "→ Edit ~/.pbwidget and set DEVICE_MAC to your Pixel Buds MAC (run: bluetoothctl devices)"
+    warn "→ Optionally edit ~/.pbwidget to set DEVICE_MAC (for widget title) and display options."
 fi
 
 # ---------------------------------------------------------------------------
@@ -95,17 +86,26 @@ info "Installing systemd user services..."
 
 mkdir -p "$HOME/.config/systemd/user"
 
-if cp "$REPO/systemd/bt-pixel-buds-anc.service" "$REPO/systemd/bt-device-notify.service" "$HOME/.config/systemd/user/"; then
+# Disable and remove the old bt-pixel-buds service if present (renamed to pbwatch).
+if systemctl --user is-enabled bt-pixel-buds.service &>/dev/null; then
+    systemctl --user disable --now bt-pixel-buds.service 2>/dev/null || true
+    rm -f "$HOME/.config/systemd/user/bt-pixel-buds.service"
+    info "Removed old bt-pixel-buds.service (replaced by pbwatch.service)."
+fi
+
+if cp "$REPO/systemd/pbwatch.service" "$HOME/.config/systemd/user/"; then
     if systemctl --user daemon-reload \
-       && systemctl --user enable --now bt-pixel-buds-anc.service bt-device-notify.service; then
-        done_ "systemd user services enabled and started."
+       && systemctl --user enable --now pbwatch.service; then
+        done_ "systemd user service enabled and started."
+        warn "→ Edit ~/.config/systemd/user/pbwatch.service and set --mac to your Pixel Buds MAC."
+        warn "  Then run: systemctl --user restart pbwatch"
     else
         warn "systemctl enable/start failed. Try manually:"
         warn "  systemctl --user daemon-reload"
-        warn "  systemctl --user enable --now bt-pixel-buds-anc.service bt-device-notify.service"
+        warn "  systemctl --user enable --now pbwatch.service"
     fi
 else
-    warn "Failed to copy service files. Check that systemd/ directory exists in the repo."
+    warn "Failed to copy service file. Check that systemd/ directory exists in the repo."
 fi
 
 # ---------------------------------------------------------------------------
@@ -147,10 +147,11 @@ echo "----------------------------------------------------------------------"
 echo " [x] apt dependency check"
 echo " [x] pbpctrl check"
 echo " [x] sprites generated -> ~/.local/share/pbwidget/"
-echo " [x] binaries -> /usr/local/bin/{pbwidget,bt-pixel-buds-anc,bt-device-notify}"
-echo " [x] systemd user services enabled"
+echo " [x] binaries -> /usr/local/bin/{pbwidget,pbwatch}"
+echo " [x] systemd user service enabled"
 echo " [x] dunstrc patched"
 echo ""
-echo " NEXT STEP: Edit ~/.pbwidget and set DEVICE_MAC to your Pixel Buds MAC."
-echo "           Find it with:  bluetoothctl devices"
+echo " NEXT STEP: Edit ~/.config/systemd/user/pbwatch.service and set --mac"
+echo "           to your Pixel Buds MAC.  Find it with:  bluetoothctl devices"
+echo "           Then run:  systemctl --user restart pbwatch"
 echo "----------------------------------------------------------------------"

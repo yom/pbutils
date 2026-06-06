@@ -1,64 +1,20 @@
 # pbwidget
 
-Pixel Buds Pro battery and ANC status widget for Linux desktop notifications.
+Shows your Pixel Buds battery levels and noise cancellation mode as a desktop notification, using dunst. Updates automatically whenever something changes — buds connecting, ANC mode switching, a bud going back in the case.
 
-## What it is
+The project is split into two programs:
 
-pbwidget renders a PNG showing battery levels (left bud, case, right bud) and ANC mode, then fires a dunst notification. It updates automatically when buds connect, disconnect, change ANC mode, or a bud is put in or taken out of the case. Designed for Debian/Ubuntu with dunst and PipeWire/WirePlumber.
+- **pbwatch** — monitors the Pixel Buds RFCOMM channel and writes battery/ANC state to disk. Configured entirely via CLI flags; has no config file.
+- **pbwidget** — reads pbwatch's state files, renders a PNG, and fires a dunst notification. Configured via `~/.pbwidget`.
 
-## Architecture
+## Before you start
 
-Three components work together to deliver real-time status updates without polling.
-
-| Component | Type | Role |
-|---|---|---|
-| `pbwidget` | Python script, called on demand | Queries battery (via pbpctrl) and ANC state, renders PNG, fires dunst notification |
-| `bt-device-notify` | systemd user service (bash) | Watches BlueZ D-Bus for connect/disconnect events; fires widget on connect, disconnect notification on disconnect; self-heals WirePlumber audio routing |
-| `bt-pixel-buds-anc` | systemd user service (Python) | Holds RFCOMM channel 2 open; decodes ANC state and bud placement from the Fast Pair Message Stream; triggers widget refresh on any change |
-
-```
-Pixel Buds ──RFCOMM──► bt-pixel-buds-anc ──► /tmp/pbwidget-anc
-           ──D-Bus───► bt-device-notify   ──┐
-                                             ├──► pbwidget ──► /tmp/pbwidget.png ──► dunst
-                                pbpctrl ─────┘
-```
-
-## Dependencies
-
-### apt packages
-
-| Package | Purpose |
-|---|---|
-| `python3-cairo` | Cairo rendering engine |
-| `python3-gi` | GObject introspection bindings |
-| `gir1.2-rsvg-2.0` | SVG rendering (battery + ear icons) |
-| `python3-pil` | Sprite sheet generation |
-| `dunst` | Notification daemon |
-| `bluez` | Bluetooth stack (RFCOMM + bluetoothctl) |
-| `dbus` | D-Bus daemon (bt-device-notify) |
-| `pulseaudio-utils` | `pactl` for audio routing |
-| `wireplumber` | PipeWire session manager |
-
-Install all at once:
-```bash
-sudo apt install python3-cairo python3-gi gir1.2-rsvg-2.0 python3-pil dunst bluez dbus pulseaudio-utils wireplumber
-```
-
-### Icon theme
-
-pbwidget uses `battery-level-*-symbolic` SVGs from `scalable/status/` and `hearing-symbolic` from `scalable/org.gnome.Settings/`. The default theme is **Yaru**:
+You'll need a few things installed:
 
 ```bash
-sudo apt install yaru-theme-icon
+sudo apt install python3-cairo python3-gi gir1.2-rsvg-2.0 python3-pil python3-dbus dunst bluez dbus pulseaudio-utils wireplumber yaru-theme-icon
 ```
 
-Any icon theme with these icons works — set `ICON_THEME` in `~/.pbwidget`.
-
-### pbpctrl
-
-pbpctrl reads the Pixel Buds battery level over Bluetooth. Install the pre-built binary from the releases page: https://github.com/linux-link-buds/pbpctrl/releases
-
-Place it at `~/.cargo/bin/pbpctrl`.
 
 ## Install
 
@@ -68,56 +24,76 @@ cd pbwidget
 ./install.sh
 ```
 
-`install.sh` requires `sudo` to copy scripts to `/usr/local/bin/`. It will:
-- Generate the sprite sheet into `~/.local/share/pbwidget/`
-- Install `pbwidget`, `bt-pixel-buds-anc`, `bt-device-notify` to `/usr/local/bin/`
-- Create `~/.pbwidget` from the template (if not already present)
-- Enable the two systemd user services
-- Patch `~/.config/dunst/dunstrc` with a display rule
+The script will ask for your password once to copy the programs to `/usr/local/bin/`. It also sets up a background service (`pbwatch`) that starts automatically with your session and keeps the widget up to date.
 
-After install, edit `~/.pbwidget` and set your device's Bluetooth MAC address:
+After install, edit the service file to set your Pixel Buds MAC address:
 
 ```bash
 # Find your MAC:
 bluetoothctl devices
-# Then edit:
-nano ~/.pbwidget  # set DEVICE_MAC="XX:XX:XX:XX:XX:XX"
+
+# Edit the service file and set --mac:
+$EDITOR ~/.config/systemd/user/pbwatch.service
+
+# Apply the change:
+systemctl --user restart pbwatch
 ```
 
 ## Configuration
 
-All settings live in `~/.pbwidget` (bash key=value syntax). The file is created from `pbwidget.conf.example` on first install.
+Display settings are in `~/.pbwidget`:
 
-| Key | Default | Description |
-|---|---|---|
-| `DEVICE_MAC` | `AB:CD:EF:01:23:45` | Bluetooth MAC address of your Pixel Buds |
-| `BG_COLOR` | `#1e1e2e` | Notification background colour |
-| `TEXT_COLOR` | `#cdd6f4` | Label and percentage text colour |
-| `ACCENT_COLOR` | `#89b4fa` | Active ANC mode highlight colour |
-| `RING_COLOR` | `#ffffff20` | Battery gauge track colour (8-digit hex supports alpha) |
-| `OPACITY` | `0.0` | PNG background opacity (0.0 = transparent, 1.0 = solid) |
-| `AUTO_CLOSE` | `5000` | Milliseconds before dunst auto-dismisses the notification (0 = sticky) |
-| `IMAGE_SIZE` | `300` | Width of the rendered PNG in pixels |
-| `ICON_THEME` | `Yaru` | Icon theme name for battery and ear icons |
-| `BATTERY_WARN` | `50` | Battery % at which the gauge arc turns yellow |
-| `BATTERY_CRITICAL` | `10` | Battery % at which the gauge arc turns red |
-| `ANC_ADAPTIVE` | `auto` | Whether to show the Adaptive ANC mode: `auto` (detect from device), `true` (always), `false` (never) |
+- `DEVICE_MAC` — *(optional)* Bluetooth address of your buds; used only to look up the device name for the widget title. If unset and `DEVICE_LABEL` is also unset, no title is shown.
+- `DEVICE_LABEL` — label shown at the top of the widget; leave empty to use the device's Bluetooth name (its `Device.Alias`, which you can customise with `bluetoothctl set-alias "Pixel Buds"`)
+- `BG_COLOR` — background colour of the notification
+- `TEXT_COLOR` — colour of the labels and percentages
+- `ACCENT_COLOR` — highlight colour for the active ANC mode
+- `RING_COLOR` — colour of the battery gauge track (supports transparency with 8-digit hex)
+- `OPACITY` — background opacity: `0.0` is fully transparent, `1.0` is solid
+- `AUTO_CLOSE` — how long in milliseconds before the notification disappears (0 = stays until dismissed)
+- `IMAGE_SIZE` — width of the notification image in pixels
+- `ICON_THEME` — icon theme to use for battery and ear icons (default: `Yaru`)
+- `BATTERY_WARN` — battery percentage at which the gauge turns yellow
+- `BATTERY_CRITICAL` — battery percentage at which the gauge turns red
+- `ANC_ADAPTIVE` — controls the Adaptive ANC button: `auto` detects support from the device, `true` always shows it, `false` hides it
+
+## Customising the trigger command
+
+By default, `pbwatch` runs `pbwidget` whenever it detects a state change, and `pbwidget --disconnected` when the buds disconnect. You can replace either with any command using `--on-update` and `--on-disconnect`:
+
+```
+--on-update CMD       command run on battery/ANC/placement change (default: pbwidget)
+--on-disconnect CMD   command run on disconnect (default: pbwidget --disconnected)
+```
+
+To change the commands for the background service, create a systemd override:
+
+```bash
+systemctl --user edit pbwatch
+```
+
+Then add:
+
+```ini
+[Service]
+ExecStart=
+ExecStart=/usr/local/bin/pbwatch --mac AB:CD:EF:01:23:45 --on-update "my-script" --on-disconnect "my-script --disconnected"
+```
+
+The blank `ExecStart=` before the new one is required by systemd to clear the original value.
 
 ## Troubleshooting
 
-**Audio not routing to buds after connect**
-bt-device-notify automatically detects when WirePlumber fails to register the Bluetooth audio sink and restarts it. You'll see a brief "Audio routing failed — Restarting WirePlumber…" notification if this happens. No manual action needed.
+**Audio doesn't switch to the buds when they connect.**
+This usually means WirePlumber had a hiccup registering the Bluetooth audio device. pbwatch detects this automatically and restarts WirePlumber — you'll see a brief "Audio routing failed" notification when it happens. No action needed.
 
-**Widget not updating / RFCOMM busy**
-If bt-pixel-buds-anc can't acquire the RFCOMM connection (e.g. another process holds it), it retries every 5 seconds. Check its status:
+**The widget stops updating.**
+The background service may have lost its connection to the buds and failed to reconnect. Check what's happening with:
+
 ```bash
-systemctl --user status bt-pixel-buds-anc
-journalctl --user -u bt-pixel-buds-anc -n 30
+systemctl --user status pbwatch
+journalctl --user -u pbwatch -n 30
 ```
 
-**Icon theme icons missing**
-If battery or ear icons appear blank, the configured `ICON_THEME` doesn't have the required SVGs. Either install Yaru (`sudo apt install yaru-theme-icon`) or set `ICON_THEME` in `~/.pbwidget` to a theme that has them. Test with:
-```bash
-ls /usr/share/icons/YOUR_THEME/scalable/status/battery-level-50-symbolic.svg
-ls /usr/share/icons/YOUR_THEME/scalable/org.gnome.Settings/hearing-symbolic.svg
-```
+**Battery or ear icons are missing.**
+The icon theme set in `ICON_THEME` doesn't include the required icons. Install the default theme with `sudo apt install yaru-theme-icon`, or point `ICON_THEME` to one you already have installed.
