@@ -2,3 +2,23 @@
 images/flash.png
 images/sprites.png
 images/sprites.json
+# example.png is a tracked source asset, not generated at install time
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Python packaging (defensive)
+*.egg-info/
+dist/
+build/
+
+# Local config overrides
+.env
+*.local
+
+# Internal AI-assisted development artifacts
+_bmad-output/
+
+# Local IDE/tooling config (environment-specific, not for version control)
+.claude/

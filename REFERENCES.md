@@ -1,7 +1,5 @@
 # References
 
-External specifications and sources used in this project.
-
 ## Google Fast Pair Specification (GFPS) — Message Stream
 
 The RFCOMM-based protocol used to read battery state and ANC mode from Pixel Buds.
@@ -31,7 +29,7 @@ Open-source Rust implementation of the Pixel Buds protocol, used to confirm byte
 
 ## BlueZ D-Bus API — `org.bluez.Device1`
 
-Used by both `bt-pixel-buds` (daemon) and `pbwidget` (display) for device state queries without spawning subprocesses.
+Used by both `pbwatch` (daemon) and `pbwidget` (display) for device state queries without spawning subprocesses.
 
 - Reference: https://git.kernel.org/pub/scm/bluetooth/bluez.git/tree/doc/device-api.txt
 

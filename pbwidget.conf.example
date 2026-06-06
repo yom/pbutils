@@ -1,6 +1,7 @@
 # pbwidget configuration — copy to ~/.pbwidget and edit.
-# This file configures the display widget only. The monitor daemon (pbwatch)
-# is configured via its --mac and --on-update CLI flags in the systemd service.
+# This file configures pbwidget (the display widget).
+# The pbwatch daemon is configured via its CLI flags in the systemd service file.
+# Keys are case-insensitive; they are normalised to uppercase internally.
 
 # Optional: Bluetooth MAC of your buds. Used only to look up the device name
 # via BlueZ for the widget title. If unset, no title is shown unless DEVICE_LABEL is set.
@@ -18,7 +19,10 @@ RING_COLOR="#ffffff20"            # gauge track (8-digit hex = with alpha)
 OPACITY=0.0                       # PNG background opacity (0=transparent)
 AUTO_CLOSE=5000                   # ms until dunst dismisses (0=sticky)
 IMAGE_SIZE=300                    # PNG width in px
-ICON_THEME="Yaru"                 # icon theme for battery and ear icons
+ICON_THEME="hicolor"              # icon theme for battery and ear icons
+                                  # hicolor works on all distros; richer alternatives:
+                                  # Ubuntu/derivatives: Yaru  |  GNOME: Adwaita
+                                  # KDE: breeze  |  Papirus if installed
 BATTERY_WARN=50                   # arc turns yellow below this %
 BATTERY_CRITICAL=10               # arc turns red below this %
 ANC_ADAPTIVE=auto                 # auto/true/false — show Adaptive ANC mode

@@ -23,9 +23,11 @@ APT_DEPS=(
     dunst
     bluez
     dbus
-    pulseaudio-utils
-    wireplumber
+    yaru-theme-icon
 )
+
+# pulseaudio-utils and wireplumber are only needed for --heal-audio support.
+OPTIONAL_DEPS=(pulseaudio-utils wireplumber)
 
 MISSING=()
 for pkg in "${APT_DEPS[@]}"; do
@@ -41,9 +43,19 @@ else
     done_ "All apt dependencies present."
 fi
 
+MISSING_OPT=()
+for pkg in "${OPTIONAL_DEPS[@]}"; do
+    if ! dpkg -l "$pkg" 2>/dev/null | grep -q '^ii'; then
+        MISSING_OPT+=("$pkg")
+    fi
+done
+if [[ ${#MISSING_OPT[@]} -gt 0 ]]; then
+    info "Optional packages for --heal-audio not installed: ${MISSING_OPT[*]}"
+    info "Install with: sudo apt install ${MISSING_OPT[*]}"
+fi
 
 # ---------------------------------------------------------------------------
-# 3. Generate sprites
+# 2. Generate sprites
 # ---------------------------------------------------------------------------
 info "Generating sprites into ~/.local/share/pbwidget ..."
 
@@ -54,7 +66,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 4. Install bins to /usr/local/bin/
+# 3. Install bins to /usr/local/bin/
 # ---------------------------------------------------------------------------
 info "Installing binaries to /usr/local/bin/ (requires sudo)..."
 
@@ -68,7 +80,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 5. Copy config
+# 4. Copy config
 # ---------------------------------------------------------------------------
 info "Setting up ~/.pbwidget config..."
 
@@ -80,7 +92,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 6. Install systemd user services
+# 5. Install systemd user services
 # ---------------------------------------------------------------------------
 info "Installing systemd user services..."
 
@@ -109,7 +121,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 7. Patch dunstrc
+# 6. Patch dunstrc
 # ---------------------------------------------------------------------------
 info "Checking ~/.config/dunst/dunstrc..."
 
@@ -138,14 +150,13 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 8. Final summary
+# 7. Final summary
 # ---------------------------------------------------------------------------
 echo ""
 echo "----------------------------------------------------------------------"
-echo " Install complete"
+echo " pbutils — install complete"
 echo "----------------------------------------------------------------------"
 echo " [x] apt dependency check"
-echo " [x] pbpctrl check"
 echo " [x] sprites generated -> ~/.local/share/pbwidget/"
 echo " [x] binaries -> /usr/local/bin/{pbwidget,pbwatch}"
 echo " [x] systemd user service enabled"

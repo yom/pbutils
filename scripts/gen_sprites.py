@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Generate sprites.png + sprites.json from individual asset sources.
-Packs: left, case, right (from images/), flash (rendered from NotoColorEmoji).
+Packs: left, case, right, disconnected (from images/).
 Sprite sheet is a single row; manifest records {name: {x, y, w, h}}.
 """
 
@@ -24,7 +24,12 @@ def build_sprites(out_dir: str, src_dir: str = _DEFAULT_IMAGES_DIR):
     images = {}
     for name, fname in SOURCES:
         path = os.path.join(src_dir, fname)
-        images[name] = Image.open(path).convert("RGBA")
+        try:
+            images[name] = Image.open(path).convert("RGBA")
+        except FileNotFoundError:
+            sys.exit(f"gen_sprites: missing source image: {path}")
+        except Exception as exc:
+            sys.exit(f"gen_sprites: failed to open {path}: {exc}")
 
     padding = 4
     total_w = sum(img.width for img in images.values()) + padding * (len(images) - 1)

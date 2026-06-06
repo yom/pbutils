@@ -39,7 +39,7 @@ EAR_ICON_SUBDIR = "org.gnome.Settings"
 
 # ── Config ───────────────────────────────────────────────────────────────────
 
-_KV_RE = re.compile(r'^([A-Z_][A-Z0-9_]*)=(.+?)(?:\s+#.*)?$')
+_KV_RE = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)=(.+?)(?:\s+#.*)?$')
 
 def _parse_env_file(path):
     result = {}
@@ -48,7 +48,7 @@ def _parse_env_file(path):
             for line in f:
                 m = _KV_RE.match(line.strip())
                 if m:
-                    result[m.group(1)] = m.group(2).strip('"\'').strip()
+                    result[m.group(1).upper()] = m.group(2).strip('"\'').strip()
     except OSError:
         pass
     return result
@@ -88,7 +88,7 @@ def load_config():
         "AUTO_CLOSE":   _int("AUTO_CLOSE",   5000),
         "IMAGE_SIZE":   max(100, _int("IMAGE_SIZE", 300)),
         "SPRITES_DIR":  os.path.expanduser("~/.local/share/pbwidget"),
-        "ICON_THEME":        cfg.get("ICON_THEME", "Yaru"),
+        "ICON_THEME":        cfg.get("ICON_THEME", "hicolor"),
         "BATTERY_WARN":      warn,
         "BATTERY_CRITICAL":  critical,
         "ANC_ADAPTIVE":      cfg.get("ANC_ADAPTIVE", "auto").lower(),
@@ -100,12 +100,19 @@ def load_config():
 def _lookup_device_name(mac, label_override=""):
     if label_override:
         return label_override
+    if not mac:
+        return ""
     try:
-        bus   = dbus.SystemBus()
-        path  = f"/org/bluez/hci0/dev_{mac.replace(':', '_')}"
-        obj   = bus.get_object("org.bluez", path)
-        props = dbus.Interface(obj, "org.freedesktop.DBus.Properties")
-        return str(props.Get("org.bluez.Device1", "Alias"))
+        bus     = dbus.SystemBus()
+        manager = dbus.Interface(
+            bus.get_object("org.bluez", "/"),
+            "org.freedesktop.DBus.ObjectManager",
+        )
+        suffix = mac.replace(":", "_")
+        for path, ifaces in manager.GetManagedObjects().items():
+            if "org.bluez.Device1" in ifaces and str(path).endswith(suffix):
+                return str(ifaces["org.bluez.Device1"].get("Alias", ""))
+        return ""
     except dbus.DBusException:
         return ""
 
@@ -140,7 +147,7 @@ def query_battery(device_mac, cfg=None):
 
 _ALL_ANC_MODES = {"noise_cancellation", "transparency", "adaptive", "off"}
 
-def query_anc(mac):
+def query_anc():
     try:
         with open(ANC_STATE_FILE) as f:
             lines = f.read().strip().splitlines()
@@ -193,13 +200,20 @@ _icon_handles = {}
 def _get_icon_handle(icon_name, icon_theme):
     key = (icon_name, icon_theme)
     if key not in _icon_handles:
-        path = f"/usr/share/icons/{icon_theme}/scalable/status/{icon_name}.svg"
-        if not os.path.exists(path):
-            path = f"/usr/share/icons/{icon_theme}/scalable/status/battery-missing-symbolic.svg"
-        try:
-            _icon_handles[key] = Rsvg.Handle.new_from_file(path)
-        except Exception:
-            _icon_handles[key] = None
+        candidates = [
+            f"/usr/share/icons/{icon_theme}/scalable/status/{icon_name}.svg",
+            f"/usr/share/icons/hicolor/scalable/status/{icon_name}.svg",
+            f"/usr/share/icons/{icon_theme}/scalable/status/battery-missing-symbolic.svg",
+            f"/usr/share/icons/hicolor/scalable/status/battery-missing-symbolic.svg",
+        ]
+        _icon_handles[key] = None
+        for path in candidates:
+            if os.path.exists(path):
+                try:
+                    _icon_handles[key] = Rsvg.Handle.new_from_file(path)
+                    break
+                except Exception:
+                    pass
     return _icon_handles[key]
 
 
@@ -231,14 +245,12 @@ def draw_battery_icon(ctx, cx, cy, radius, pct, charging, icon_theme, arc_color,
     icon_cx = cx
     icon_cy = cy - radius
 
-    # Filled circle in arc color
     ctx.save()
     ctx.set_source_rgba(*arc_color)
     ctx.arc(icon_cx, icon_cy, circle_r, 0, 2 * math.pi)
     ctx.fill()
     ctx.restore()
 
-    # Render SVG at icon size
     px = max(1, int(icon_size * svg_w / svg_h))
     py = max(1, int(icon_size))
     tmp = cairo.ImageSurface(cairo.FORMAT_ARGB32, px, py)
@@ -248,7 +260,6 @@ def draw_battery_icon(ctx, cx, cy, radius, pct, charging, icon_theme, arc_color,
     tmp_ctx.scale(px / svg_w, py / svg_h)
     handle.render_document(tmp_ctx, viewport)
 
-    # Tint icon with bg color so it reads as inverted against the circle
     ctx.save()
     ctx.set_source_rgba(*bg_rgba)
     ctx.mask_surface(tmp, icon_cx - px / 2, icon_cy - py / 2)
@@ -275,7 +286,7 @@ def _draw_unknown_gauge(ctx, cx, cy, radius, thickness, label, ring, text_color)
 
 def draw_gauge(ctx, cx, cy, radius, thickness, pct, key, label,
                ring, text_color, bg_rgba, sprite_surface, manifest, charging,
-               icon_theme="Yaru", battery_warn=50, battery_critical=10):
+               icon_theme="hicolor", battery_warn=50, battery_critical=10):
     ctx.set_line_cap(cairo.LINE_CAP_ROUND)
     ctx.set_line_width(thickness)
 
@@ -289,7 +300,6 @@ def draw_gauge(ctx, cx, cy, radius, thickness, pct, key, label,
     else:
         arc_color = (0.30, 0.80, 0.35, 1.0)   # green
 
-    # Background ring — open arc, gap centered at top (12 o'clock)
     ring_start = -math.pi / 2 + GAP / 2
     ring_end   = -math.pi / 2 - GAP / 2 + 2 * math.pi
     ctx.set_source_rgba(*ring)
@@ -322,7 +332,7 @@ def draw_gauge(ctx, cx, cy, radius, thickness, pct, key, label,
     draw_battery_icon(ctx, cx, cy, radius, pct, charging, icon_theme, arc_color, bg_rgba)
 
 
-def draw_ear(ctx, cx, cy, r, icon_theme="Yaru"):
+def draw_ear(ctx, cx, cy, r, icon_theme="hicolor"):
     key = ("ear", icon_theme)
     if key not in _icon_handles:
         path = f"/usr/share/icons/{icon_theme}/scalable/{EAR_ICON_SUBDIR}/{EAR_ICON_NAME}.svg"
@@ -355,7 +365,7 @@ def draw_ear(ctx, cx, cy, r, icon_theme="Yaru"):
     ctx.restore()
 
 
-def draw_anc_icon(ctx, cx, cy, r, mode_key, active_key, accent_rgba, text_rgba, icon_theme="Yaru"):
+def draw_anc_icon(ctx, cx, cy, r, mode_key, active_key, accent_rgba, text_rgba, icon_theme="hicolor"):
     is_active = mode_key == active_key
     color = accent_rgba if is_active else (*text_rgba[:3], 0.30)
 
@@ -421,7 +431,7 @@ def draw_anc_icon(ctx, cx, cy, r, mode_key, active_key, accent_rgba, text_rgba, 
 
 
 def draw_anc_row(ctx, W, anc_y, anc_h, active_key, accent_rgba, text_rgba,
-                 icon_theme="Yaru", supported_modes=None):
+                 icon_theme="hicolor", supported_modes=None):
     modes = [(k, l) for k, l in ANC_MODES if supported_modes is None or k in supported_modes]
     n = len(modes)
     if n == 0:
@@ -526,7 +536,6 @@ def render(data, cfg):
             cx = (W / 3) * i + (W / 3) / 2
             _draw_unknown_gauge(ctx, cx, cy, radius, thickness, label, ring_rgba, text_rgba)
 
-    # One label per visible gauge, centred on that gauge's cx
     label_map = {"left": "Left", "case": "Case", "right": "Right"}
     ctx.set_source_rgba(*text_rgba)
     ctx.select_font_face("Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
@@ -619,7 +628,7 @@ def main():
         return
 
     data = query_battery(cfg["DEVICE_MAC"], cfg)
-    anc_state, anc_supported = query_anc(cfg["DEVICE_MAC"])
+    anc_state, anc_supported = query_anc()
     data["anc"] = anc_state
 
     # Resolve which ANC modes to show:

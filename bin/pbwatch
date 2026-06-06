@@ -3,10 +3,10 @@
 
 Keeps RFCOMM channel 2 open and:
   - runs --on-update CMD on connect and on ANC/battery/placement changes
-  - self-heals WirePlumber audio routing in the background
+  - self-heals WirePlumber audio routing in the background (--heal-audio)
   - runs --on-disconnect CMD when the connection drops
 Writes battery and ANC state to $XDG_RUNTIME_DIR/pbwatch/.
-Reconnects automatically with 5 s backoff.
+Reconnects automatically with 2 s backoff.
 """
 
 import argparse
@@ -40,11 +40,16 @@ DORMANT_INTERVAL = 5  # seconds between BlueZ Connected checks while dormant
 
 def _is_bt_connected(mac):
     try:
-        bus  = dbus.SystemBus()
-        path = f"/org/bluez/hci0/dev_{mac.replace(':', '_')}"
-        obj  = bus.get_object("org.bluez", path)
-        props = dbus.Interface(obj, "org.freedesktop.DBus.Properties")
-        return bool(props.Get("org.bluez.Device1", "Connected"))
+        bus     = dbus.SystemBus()
+        manager = dbus.Interface(
+            bus.get_object("org.bluez", "/"),
+            "org.freedesktop.DBus.ObjectManager",
+        )
+        suffix = mac.replace(":", "_")
+        for path, ifaces in manager.GetManagedObjects().items():
+            if "org.bluez.Device1" in ifaces and str(path).endswith(suffix):
+                return bool(ifaces["org.bluez.Device1"].get("Connected", False))
+        return False
     except dbus.DBusException:
         return False
 
@@ -100,7 +105,7 @@ def _connect(mac):
     # Request current ANC state in case it wasn't in the burst.
     s.settimeout(10)
     s.send(bytes([0x08, 0x11, 0x00, 0x00]))
-    s.settimeout(None)
+    s.settimeout(60)  # detect silently dropped links
     return s
 
 
@@ -131,7 +136,10 @@ def _write_battery_state(left, left_chg, right, right_chg, case, case_chg):
 # ── Event triggers ────────────────────────────────────────────────────────────
 
 def _trigger(cmd):
-    subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if not cmd:
+        return
+    p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    threading.Thread(target=p.wait, daemon=True).start()
 
 
 # ── CLI ───────────────────────────────────────────────────────────────────────
@@ -148,6 +156,10 @@ def _parse_args():
                    default="/usr/local/bin/pbwidget --disconnected",
                    metavar="CMD",
                    help="command run on disconnect (default: pbwidget --disconnected)")
+    p.add_argument("--heal-audio", action="store_true",
+                   help="on connect, wait for WirePlumber to register the BT sink and "
+                        "switch the card profile to a2dp-sink; restarts WirePlumber if "
+                        "the sink never appears (useful if audio doesn't route automatically)")
     p.add_argument("--debug", action="store_true",
                    help="print raw RFCOMM messages to stdout")
     args = p.parse_args()
@@ -263,7 +275,8 @@ def run(args):
             # Fire the on-update command immediately — _connect() already processed
             # the initial burst so battery/ANC state files are populated.
             _trigger(args.on_update)
-            threading.Thread(target=_heal_audio, args=(mac,), daemon=True).start()
+            if args.heal_audio:
+                threading.Thread(target=_heal_audio, args=(mac,), daemon=True).start()
 
             while True:
                 g, c, p = _read_msg(sock)
@@ -311,6 +324,11 @@ def run(args):
                     sock.close()
                 except Exception:
                     pass
+
+            if isinstance(e, socket.timeout):
+                print("pbwatch: keepalive timeout, reconnecting…", flush=True)
+                time.sleep(RECONNECT_DELAY)
+                continue
 
             if isinstance(e, ConnectionResetError):
                 # Intentional firmware reset — the device signals state changes
