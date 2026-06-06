@@ -10,6 +10,7 @@ Reconnects automatically with 5 s backoff.
 """
 
 import argparse
+import errno as _errno
 import os
 import shlex
 import socket
@@ -21,7 +22,7 @@ import time
 import dbus
 
 RFCOMM_CH       = 2
-RECONNECT_DELAY = 5
+RECONNECT_DELAY = 2
 NOTIFICATION_ID = "801"
 NOTIFICATION_TO = "3000"
 ANC_STATES  = {0x80: "transparency", 0x40: "adaptive", 0x20: "off", 0x08: "noise_cancellation"}
@@ -318,6 +319,19 @@ def run(args):
                       flush=True)
                 time.sleep(0.5)
                 continue
+
+            if isinstance(e, OSError) and e.errno == _errno.EHOSTDOWN:
+                # BlueZ rejected the connection at the L2CAP level — the device
+                # is not reachable. Confirm via D-Bus to rule out a transient
+                # BlueZ state flush during a profile switch.
+                if not _is_bt_connected(mac):
+                    print("pbwatch: host is down, buds disconnected", flush=True)
+                    if ever_connected:
+                        _trigger(args.on_disconnect)
+                    drop_count = 0
+                    _wait_for_bt_connect(mac)
+                    continue
+                # BlueZ still reports connected — fall through to normal retry.
 
             print(f"pbwatch: {e} — retrying in {RECONNECT_DELAY}s", flush=True)
 
