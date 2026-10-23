@@ -1,5 +1,8 @@
 # pbutils
 
+> **Deprecated.** pbutils has been rewritten in Rust and moved to **[pbwatch](https://github.com/yom/pbwatch)**.
+> Please use pbwatch instead — it is faster, self-contained, and actively maintained.
+
 Linux utilities for Google Pixel Buds — battery monitor and desktop notification widget. Supports Pixel Buds Pro 2, Pixel Buds Pro, and Pixel Buds A-Series on any Linux desktop running dunst.
 
 ![Pixel Buds Pro connected, ANC on, left 85%, case 34%, right 87%](images/example.png)
